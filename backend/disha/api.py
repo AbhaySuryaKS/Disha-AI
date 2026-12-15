@@ -18,9 +18,9 @@ import tempfile
 import uuid
 from datetime import date
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -124,6 +124,11 @@ class SettingsRequest(BaseModel):
     max_per_week: Optional[int] = None
     nudges: Optional[bool] = None
     email_all: Optional[bool] = None
+
+
+class TTSRequest(BaseModel):
+    text: str
+    voice: Literal["female", "male"] = "female"
 
 
 UPLOAD_DIR = Path(tempfile.gettempdir()) / "disha_uploads"
@@ -244,6 +249,17 @@ def create_router(repo: Repo | None = None, checkpointer=None, llm=None, lookup=
     @router.get("/health")
     def health():
         return {"ok": True}
+
+
+    @secured.post("/tts")
+    def text_to_speech(request: Request, req: TTSRequest):
+        uid = who(request) or "anon"
+        throttle(uid, "tts", 60, 3600)
+        try:
+            wav = openai_client.synthesize_speech(req.text, voice=req.voice)
+            return Response(content=wav, media_type="audio/wav")
+        except AdvisorUnavailable as exc:
+            raise HTTPException(503, str(exc))
 
 
     @router.post("/jobs/daily")

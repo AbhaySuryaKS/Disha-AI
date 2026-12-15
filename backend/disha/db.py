@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS audit_log(
   id {PK}, user_id TEXT, agent TEXT, action TEXT, detail {J}, created_at TEXT);
 CREATE TABLE IF NOT EXISTS users(
   id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT, password_hash TEXT NOT NULL, created_at TEXT, last_login_at TEXT);
+CREATE TABLE IF NOT EXISTS password_resets(
+  id {PK}, user_id TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS chat_messages(
   id {PK}, user_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, intent TEXT, meta_json {J}, created_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_chat_user ON chat_messages(user_id, id);
@@ -110,7 +112,7 @@ PG_VECTOR = [
 
 USER_TABLES = ("transactions", "statements", "expense_items", "profiles", "consents", "salary_history", "events",
                "monthly_plans", "plan_reviews", "plans", "trust_checks", "fraud_alerts", "notifications", "goals", "user_settings",
-               "chat_messages", "narrations", "category_rules")
+               "chat_messages", "narrations", "category_rules", "password_resets")
 JSON_COLS = ("form_json", "persona_reasons", "profile_json", "signals_json")
 
 
@@ -189,6 +191,29 @@ class _Extras:
     def touch_login(self, user_id):
         with self.tx() as t:
             t.run("UPDATE users SET last_login_at=? WHERE id=?", (_now(), user_id))
+
+    def update_password(self, user_id: str, password_hash: str) -> None:
+        with self.tx() as t:
+            t.run("UPDATE users SET password_hash=? WHERE id=?", (password_hash, user_id))
+
+    def create_password_reset(self, user_id: str, code_hash: str, expires_at: str) -> None:
+        with self.tx() as t:
+            now = _now()
+            t.run("UPDATE password_resets SET used_at=? WHERE user_id=? AND used_at IS NULL", (now, user_id))
+            t.run("INSERT INTO password_resets(user_id,code_hash,expires_at,created_at) VALUES (?,?,?,?)",
+                  (user_id, code_hash, expires_at, now))
+
+    def latest_password_reset(self, user_id: str) -> dict | None:
+        with self.tx() as t:
+            return t.one(
+                "SELECT id,user_id,code_hash,expires_at,used_at,created_at FROM password_resets "
+                "WHERE user_id=? AND used_at IS NULL ORDER BY id DESC LIMIT 1",
+                (user_id,),
+            )
+
+    def mark_password_reset_used(self, reset_id: int) -> None:
+        with self.tx() as t:
+            t.run("UPDATE password_resets SET used_at=? WHERE id=?", (_now(), reset_id))
 
     def add_chat(self, user_id, role, content, intent=None, meta=None):
         with self.tx() as t:

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { api, statementForm } from '@/lib/api'
 import { useSession } from '@/lib/session'
-import { rupee, label, monthLabel } from '@/lib/format'
+import { rupee, label, monthLabel, humanize } from '@/lib/format'
 import FileDrop from './FileDrop'
 import { Chip, ErrorBox } from './ui'
 
@@ -34,9 +34,11 @@ export function Outcome({ result }) {
   if (!result) return null
   const r = result.result
   return (
-    <div className="space-y-4">
+    <div className="surface-box space-y-4 rounded-2xl p-4 sm:p-5">
       {result.warnings?.length > 0 && (
-        <ul className="list-disc rounded-xl bg-saffron-soft p-3 pl-7 text-sm">{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+        <ul className="tone-warn-box list-disc rounded-xl p-3.5 pl-8 text-sm">
+          {result.warnings.map((w, i) => <li key={i}>{w}</li>)}
+        </ul>
       )}
       {r?.persona && (
         <div className="flex flex-wrap items-center gap-2">
@@ -45,15 +47,24 @@ export function Outcome({ result }) {
         </div>
       )}
       {r?.statement_preview && (
-        <p className="text-sm">Read {r.statement_preview.transactions} transactions from {r.statement_preview.from} to {r.statement_preview.to}.</p>
+        <p className="text-sm font-medium">Read {r.statement_preview.transactions} transactions from {r.statement_preview.from} to {r.statement_preview.to}.</p>
       )}
       {r?.needs_confirmation?.length > 0 && (
-        <p className="text-sm text-muted">We guessed these labels as {r.needs_confirmation.map((x) => `${x.label} (${x.suggested})`).join(', ')}. Set the type on the profile page if that is wrong.</p>
+        <p className="text-sm text-muted">
+          We guessed these labels as {r.needs_confirmation.map((x) => `${humanize(x.label)} (${humanize(x.suggested)})`).join(', ')}. Set the type on the profile page if that is wrong.
+        </p>
       )}
       {r?.declared_vs_actual?.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-xl border border-line bg-card">
           <table className="t w-full text-sm">
-            <thead><tr><th className="text-left">Category</th><th className="text-right">You said</th><th className="text-right">Statements show</th><th /></tr></thead>
+            <thead>
+              <tr>
+                <th className="text-left">Category</th>
+                <th className="text-right">You said</th>
+                <th className="text-right">Statements show</th>
+                <th />
+              </tr>
+            </thead>
             <tbody>
               {r.declared_vs_actual.map((d) => (
                 <tr key={d.category}>
@@ -139,18 +150,22 @@ export default function OnboardFlow({ form, validate, buttonText = 'Save and rea
       <button className="btn btn-primary" disabled={busy} onClick={start}>{busy ? 'Working on it' : buttonText}</button>
 
       {res?.status === 'invalid' && (
-        <div className="rounded-xl border border-danger bg-danger-soft p-3 text-sm text-danger">
+        <div className="tone-bad-box rounded-xl p-3.5 text-sm">
           <b>Some answers need fixing. Nothing was saved.</b>
-          <ul className="mt-1 list-disc pl-5">{res.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>
+          <ul className="mt-1.5 list-disc pl-5">{res.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>
         </div>
       )}
-      {res?.status === 'blocked' && <p className="rounded-xl bg-saffron-soft p-3 text-sm">{res.messages?.join(' ')}</p>}
+      {res?.status === 'blocked' && (
+        <p className="tone-warn-box rounded-xl p-3.5 text-sm">{res.messages?.join(' ')}</p>
+      )}
       {res?.status === 'needs_input' && (
-        <div className="space-y-3 rounded-xl border border-saffron bg-saffron-soft p-4">
-          <p className="font-semibold">{res.question?.message}</p>
-          {res.question?.missing_months?.length > 0 && <p className="text-sm">Missing: {res.question.missing_months.map(monthLabel).join(', ')}</p>}
+        <div className="tone-warn-box space-y-3 rounded-2xl p-4">
+          <p className="font-semibold text-ink">{res.question?.message}</p>
+          {res.question?.missing_months?.length > 0 && (
+            <p className="text-sm text-saffron">Missing: {res.question.missing_months.map(monthLabel).join(', ')}</p>
+          )}
           <FileDrop files={more} setFiles={setMore} />
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button className="btn btn-primary" disabled={busy || !more.length} onClick={() => resume('upload')}>Upload these</button>
             <button className="btn" disabled={busy} onClick={() => resume('continue')}>Continue without them</button>
           </div>

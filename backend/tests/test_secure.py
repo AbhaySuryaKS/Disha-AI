@@ -41,6 +41,14 @@ def test_requires_login_and_isolates_users(tmp_path):
     assert c.post("/auth/signup", json={"email": "a@x.com", "password": "password1", "name": "A"}).status_code == 409
     assert c.post("/auth/login", json={"email": "a@x.com", "password": "wrong-pass"}).status_code == 401
     assert c.post("/auth/login", json={"email": "a@x.com", "password": "password1"}).status_code == 200
+    assert c.post("/auth/change-password", json={"current_password": "wrong", "new_password": "password2"}, headers=ha).status_code == 400
+    assert c.post("/auth/change-password", json={"current_password": "password1", "new_password": "password2"}, headers=ha).status_code == 200
+    assert c.post("/auth/login", json={"email": "a@x.com", "password": "password2"}).status_code == 200
+    fp = c.post("/auth/forgot-password", json={"email": "a@x.com"})
+    assert fp.status_code == 200 and fp.json()["dev_code"]
+    assert c.post("/auth/reset-password", json={"email": "a@x.com", "code": "000000", "new_password": "password3"}).status_code == 400
+    assert c.post("/auth/reset-password", json={"email": "a@x.com", "code": fp.json()["dev_code"], "new_password": "password3"}).status_code == 200
+    assert c.post("/auth/login", json={"email": "a@x.com", "password": "password3"}).status_code == 200
 
 
 def test_full_flow_chat_knowledge_and_delete(tmp_path, monkeypatch):

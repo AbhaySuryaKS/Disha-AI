@@ -25,16 +25,68 @@ export function when(iso) {
 }
 
 export const CATEGORY_LABELS = {
-  salary: 'Salary', savings_transfer: 'Savings transfer', rent: 'Rent', investment: 'Investment', loan_emi: 'Loan EMI',
-  insurance: 'Insurance', groceries: 'Groceries', food_outside: 'Eating out', entertainment: 'Entertainment', travel: 'Travel',
-  medical: 'Medical', utilities: 'Bills and utilities', shopping: 'Shopping', family_transfer: 'Family', atm: 'Cash', other: 'Other',
+  salary: 'Salary',
+  savings_transfer: 'Savings transfer',
+  rent: 'Rent',
+  investment: 'Investment',
+  loan_emi: 'Loan EMI',
+  insurance: 'Insurance',
+  groceries: 'Groceries',
+  food_outside: 'Eating out',
+  entertainment: 'Entertainment',
+  travel: 'Travel',
+  medical: 'Medical',
+  utilities: 'Bills and utilities',
+  shopping: 'Shopping',
+  family_transfer: 'Family',
+  atm: 'Cash',
+  other: 'Other',
   other_income: 'Other income',
 }
 
-export const label = (c) => CATEGORY_LABELS[c] || humanize(c)
+export const VALUE_LABELS = {
+  salaried: 'Salaried',
+  business: 'Business',
+  freelance: 'Freelance',
+  student: 'Student',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  fixed: 'Fixed',
+  flexible: 'Flexible',
+  sip: 'SIP',
+  mutual_fund: 'Mutual fund',
+  stocks: 'Stocks',
+  fd: 'FD',
+  rd: 'RD',
+  ppf: 'PPF',
+  nps: 'NPS',
+  gold: 'Gold',
+  other: 'Other',
+  health: 'Health',
+  term_life: 'Term life',
+  vehicle: 'Vehicle',
+  parents_health: 'Parents health',
+  home: 'Home',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+  self: 'Self',
+  salary_deduction: 'Salary deduction',
+  both: 'Both',
+  loan: 'Loan (interest on what is left)',
+  emi: 'EMI (flat simple interest)',
+  savings: 'Savings',
+}
+
+export const label = (c) => CATEGORY_LABELS[c] || VALUE_LABELS[c] || humanize(c)
 
 export function humanize(key) {
-  const s = String(key).replace(/_/g, ' ').trim()
+  if (key === null || key === undefined) return ''
+  const raw = String(key).trim()
+  if (!raw) return ''
+  if (VALUE_LABELS[raw]) return VALUE_LABELS[raw]
+  const s = raw.replace(/_/g, ' ').trim()
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
@@ -49,7 +101,7 @@ export function formatValue(key, v) {
     if (MONEY.test(key) && !NOT_MONEY.test(key)) return rupee(v)
     return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100)
   }
-  return String(v)
+  return humanize(v)
 }
 
 export const monthNow = () => new Date().toISOString().slice(0, 7)

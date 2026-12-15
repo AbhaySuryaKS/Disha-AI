@@ -1,0 +1,42 @@
+# Secrets (never commit keys or database URLs)
+.env
+.env.*
+.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+build/
+dist/
+
+# Test and tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# User data (bank statements must never be committed)
+uploads/
+statements/
+data/
+*.csv
+*.xlsx
+*.xls
+
+# Local databases and logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -9,7 +9,15 @@ export default function PlanActions({ planId, result, status, onChange }) {
   const [option, setOption] = useState(result?.recommended || 'gentle')
   const options = result?.type === 'recovery' && result?.options ? Object.keys(result.options) : null
   if (!planId || ['not_now', 'wait_or_cheaper', 'need_balance', 'no_increase', 'no_plan_needed'].includes(result?.decision)) return null
-  if (state) return <Chip tone={state === 'declined' || state === 'cancelled' ? 'neutral' : 'good'}>{state === 'declined' ? 'Declined' : state === 'cancelled' ? 'Cancelled' : 'Approved. Your next plan is updated.'}</Chip>
+  if (state) {
+    return (
+      <div className="mt-3">
+        <Chip tone={state === 'declined' || state === 'cancelled' ? 'neutral' : 'good'}>
+          {state === 'declined' ? 'Declined' : state === 'cancelled' ? 'Cancelled' : 'Approved. Your next plan is updated.'}
+        </Chip>
+      </div>
+    )
+  }
 
   const act = async (kind) => {
     try {
@@ -25,7 +33,7 @@ export default function PlanActions({ planId, result, status, onChange }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {options && (
-        <select className="input w-32" value={option} onChange={(e) => setOption(e.target.value)}>
+        <select className="input !w-36" value={option} onChange={(e) => setOption(e.target.value)}>
           {options.map((o) => <option key={o}>{o}</option>)}
         </select>
       )}

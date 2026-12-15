@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
 import secrets
+import smtplib
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 
 import bcrypt
 import jwt
@@ -17,6 +21,7 @@ from .db import Repo
 log = logging.getLogger("disha.auth")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TOKEN_TTL = 90 * 24 * 3600
+RESET_TTL_SECONDS = 15 * 60
 _fallback_secret = secrets.token_hex(32)
 
 
@@ -37,6 +42,30 @@ def check_password(password: str, hashed: str) -> bool:
         return bcrypt.checkpw(password.encode(), hashed.encode())
     except ValueError:
         return False
+
+
+def _hash_code(code: str) -> str:
+    return hashlib.sha256(code.strip().encode()).hexdigest()
+
+
+def _send_reset_email(to_email: str, code: str) -> None:
+    host = os.getenv("SMTP_HOST")
+    if not host:
+        return
+    port = int(os.getenv("SMTP_PORT", "587"))
+    user, password = os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD")
+    sender = os.getenv("SMTP_FROM", user or "no-reply@disha.local")
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = sender, to_email, "DISHA AI: Password reset code"
+    msg.set_content(
+        f"Your DISHA AI password reset code is: {code}\n\n"
+        "This code expires in 15 minutes. If you did not request a reset, you can ignore this email."
+    )
+    with smtplib.SMTP(host, port, timeout=15) as s:
+        s.starttls()
+        if user:
+            s.login(user, password or "")
+        s.send_message(msg)
 
 
 def issue_token(user_id: str) -> str:
@@ -73,6 +102,21 @@ class LoginBody(BaseModel):
     password: str
 
 
+class ChangePasswordBody(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8)
+
+
+class ForgotPasswordBody(BaseModel):
+    email: str
+
+
+class ResetPasswordBody(BaseModel):
+    email: str
+    code: str = Field(min_length=4, max_length=32)
+    new_password: str = Field(min_length=8)
+
+
 def session_payload(user: dict) -> dict:
     return {"token": issue_token(user["id"]), "user": {"id": user["id"], "email": user["email"], "name": user["name"]}}
 
@@ -107,6 +151,82 @@ def build_auth_router(repo: Repo) -> APIRouter:
             raise HTTPException(401, "Wrong email or password.")
         repo.touch_login(user["id"])
         return session_payload(user)
+
+    @r.post("/change-password")
+    def change_password(body: ChangePasswordBody, request: Request):
+        header = request.headers.get("authorization", "")
+        if not header.lower().startswith("bearer "):
+            raise HTTPException(401, "Please sign in.")
+        uid = read_token(header[7:])
+        user = repo.get_user(uid)
+        if not user:
+            raise HTTPException(401, "Please sign in again.")
+        if not check_password(body.current_password, user["password_hash"]):
+            raise HTTPException(400, "Current password is incorrect.")
+        if len(body.new_password.encode()) > 72:
+            raise HTTPException(400, "Password must be at most 72 bytes.")
+        if body.current_password == body.new_password:
+            raise HTTPException(400, "Choose a new password different from your current one.")
+        repo.update_password(uid, hash_password(body.new_password))
+        repo.audit(uid, "auth", "password_changed", "")
+        return {"ok": True}
+
+    @r.post("/forgot-password")
+    def forgot_password(body: ForgotPasswordBody, request: Request):
+        email = body.email.strip().lower()
+        if not EMAIL_RE.match(email):
+            raise HTTPException(400, "Enter a valid email address.")
+        limit(repo, f"forgot:{client_ip(request)}:{email}", 5, 900)
+        user = repo.get_user_by_email(email)
+        smtp_ready = bool(os.getenv("SMTP_HOST"))
+        if not user:
+            return {
+                "ok": True,
+                "emailed": smtp_ready,
+                "message": "If an account exists for that email, a reset code has been sent.",
+            }
+        code = f"{secrets.randbelow(900000) + 100000}"
+        expires = (datetime.now(timezone.utc) + timedelta(seconds=RESET_TTL_SECONDS)).isoformat(timespec="seconds")
+        repo.create_password_reset(user["id"], _hash_code(code), expires)
+        if smtp_ready:
+            try:
+                _send_reset_email(user["email"], code)
+            except Exception as exc:
+                log.warning("Failed to send password reset email: %s", exc)
+                raise HTTPException(500, "Could not send the reset email right now.")
+            return {
+                "ok": True,
+                "emailed": True,
+                "message": "A 6-digit reset code was sent to your email.",
+            }
+        return {
+            "ok": True,
+            "emailed": False,
+            "dev_code": code,
+            "message": "Email delivery is not configured on this server. Use the code below to reset your password.",
+        }
+
+    @r.post("/reset-password")
+    def reset_password(body: ResetPasswordBody, request: Request):
+        email = body.email.strip().lower()
+        limit(repo, f"reset:{client_ip(request)}:{email}", 10, 900)
+        if len(body.new_password.encode()) > 72:
+            raise HTTPException(400, "Password must be at most 72 bytes.")
+        user = repo.get_user_by_email(email)
+        row = repo.latest_password_reset(user["id"]) if user else None
+        if not row:
+            raise HTTPException(400, "Invalid or expired reset code.")
+        expires_at = datetime.fromisoformat(row["expires_at"])
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) > expires_at:
+            raise HTTPException(400, "This reset code has expired. Request a new one.")
+        if not secrets.compare_digest(_hash_code(body.code), row["code_hash"]):
+            raise HTTPException(400, "Invalid or expired reset code.")
+        repo.update_password(user["id"], hash_password(body.new_password))
+        repo.mark_password_reset_used(row["id"])
+        repo.audit(user["id"], "auth", "password_reset", "")
+        return {"ok": True}
 
     @r.get("/me")
     def me(request: Request):

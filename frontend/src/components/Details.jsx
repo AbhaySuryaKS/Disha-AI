@@ -18,8 +18,8 @@ function Node({ k, v, depth }) {
         {v.map((x, i) => {
           const tk = TITLE_KEYS.find((t) => typeof x?.[t] === 'string')
           return (
-            <li key={i} className="rounded-lg border border-line bg-white p-2">
-              {tk && <div className="font-semibold">{x[tk]}</div>}
+            <li key={i} className="rounded-xl border border-line bg-card p-2.5">
+              {tk && <div className="mb-1 font-semibold">{humanize(x[tk])}</div>}
               <Node k={k} v={tk ? Object.fromEntries(Object.entries(x).filter(([kk]) => kk !== tk)) : x} depth={depth + 1} />
             </li>
           )
@@ -31,7 +31,7 @@ function Node({ k, v, depth }) {
     const entries = Object.entries(v).filter(([kk, vv]) => !HIDE.has(kk) && vv !== null && vv !== undefined && vv !== '' && !(Array.isArray(vv) && !vv.length))
     if (!entries.length) return null
     return (
-      <dl className={`grid gap-x-4 gap-y-1 ${depth ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>
+      <dl className={`grid gap-x-4 gap-y-1.5 ${depth ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>
         {entries.map(([kk, vv]) => {
           const nested = typeof vv === 'object'
           return (

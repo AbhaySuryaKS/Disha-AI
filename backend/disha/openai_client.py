@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import random
@@ -209,3 +210,69 @@ def web_search(prompt: str, timeout: int = 60) -> dict:
                     continue
                 break
     raise AdvisorUnavailable("Could not search the web right now (" + "; ".join(f"{m}: {k} {t[:80]}" for m, k, t in problems[-2:]) + ").")
+
+
+TTS_MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
+TTS_VOICES = {"female": "Kore", "male": "Charon"}
+
+
+def synthesize_speech(text: str, voice: str = "female", timeout: int = 35) -> bytes:
+    """Generate natural English WAV audio via Gemini TTS (Female=Kore, Male=Charon)."""
+    p = _provider()
+    if not p or p[0] != "Gemini":
+        raise AdvisorUnavailable("AI voice needs GEMINI_API_KEY in backend/.env.")
+    _, key, _, _ = p
+    clean = " ".join(str(text or "").split())[:2400]
+    if not clean:
+        raise AdvisorUnavailable("Nothing to read aloud.")
+    voice_name = TTS_VOICES.get(voice, TTS_VOICES["female"])
+    body_base = {
+        "input": [{
+            "type": "user_input",
+            "content": [{
+                "type": "text",
+                "text": clean,
+                "annotations": [{
+                    "type": "speech_metadata",
+                    "style": "clear, warm, steady personal finance advisor; pronounce Indian rupees and numbers naturally",
+                }],
+            }],
+        }],
+        "response_format": {"type": "audio", "mime_type": "audio/wav"},
+        "generation_config": {"speech_config": [{"voice": voice_name}]},
+    }
+    problems = []
+    with _gate:
+        for model in TTS_MODELS:
+            try:
+                _throttle()
+                r = httpx.post(
+                    f"{NATIVE_BASE}/interactions",
+                    timeout=timeout,
+                    headers={"x-goog-api-key": key},
+                    json=dict(body_base, model=model),
+                )
+            except httpx.HTTPError as e:
+                problems.append((model, "network", e.__class__.__name__))
+                continue
+            if r.status_code == 200:
+                payload = r.json()
+                b64 = None
+                for step in payload.get("steps", []):
+                    if step.get("type") == "model_output":
+                        for item in step.get("content", []):
+                            if item.get("type") == "audio" and item.get("data"):
+                                b64 = item["data"]
+                if not b64:
+                    for item in payload.get("outputs", []):
+                        if item.get("type") == "audio" and item.get("data"):
+                            b64 = item["data"]
+                if b64:
+                    return base64.b64decode(b64)
+                problems.append((model, "empty", "no audio bytes"))
+                continue
+            msg = _err_text(r)
+            problems.append((model, str(r.status_code), msg))
+            if r.status_code in (401, 403):
+                raise AdvisorUnavailable(f"The Gemini API key was rejected ({msg}).")
+    raise AdvisorUnavailable("AI voice is unavailable right now (" + "; ".join(f"{m}: {k}" for m, k, _ in problems[-2:]) + ").")
